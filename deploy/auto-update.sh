@@ -4,6 +4,7 @@
 # Se algo falhar, volta para a versão anterior e avisa no WhatsApp.
 #
 # Roda pelo pm2:  pm2 start deploy/auto-update.sh --name updater --interpreter bash
+export TZ="${TZ:-America/Sao_Paulo}"  # horário de Brasília mesmo com o fuso do aparelho errado
 set -u
 
 APP_DIR="${APP_DIR:-$HOME/monitor-99freelas}"

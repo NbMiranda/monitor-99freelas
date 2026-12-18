@@ -1,5 +1,9 @@
 import 'dotenv/config';
 
+// Horário de Brasília em logs, relatório do dia e limite diário, mesmo se o fuso do
+// aparelho estiver errado (o Moto G estava em America/New_York). TZ no .env troca.
+process.env.TZ = (process.env.TZ ?? '').trim() || 'America/Sao_Paulo';
+
 // Lê o .env uma vez, num lugar só. Todos os módulos importam daqui.
 export const env = (k: string, d = '') => (process.env[k] ?? d).trim();
 export const list = (k: string) =>
