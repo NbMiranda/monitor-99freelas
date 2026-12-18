@@ -28,7 +28,7 @@ Host github.com
 EOF
 ```
 
-No GitHub: repositório → Settings → Deploy keys → Add deploy key → cole a chave
+No GitHub: https://github.com/NbMiranda/monitor-99freelas/settings/keys → Add deploy key → Add deploy key → cole a chave
 pública, **sem** marcar "Allow write access".
 
 ## 2. Trocar a pasta atual pela clonada (mantendo .env e dados)
@@ -36,7 +36,7 @@ pública, **sem** marcar "Allow write access".
 ```bash
 cd ~
 pm2 stop monitor99
-git clone git@github.com:<seu-usuario>/<repo>.git monitor-99freelas-git
+git clone git@github.com:NbMiranda/monitor-99freelas.git monitor-99freelas-git
 cp monitor-99freelas/.env monitor-99freelas/seen.json monitor-99freelas-git/
 mv monitor-99freelas monitor-99freelas-antigo
 mv monitor-99freelas-git monitor-99freelas
