@@ -254,7 +254,7 @@ async function generate(prop: Proposal, instrucao: string | null): Promise<Versi
 // ---------- Mensagens do WhatsApp ----------
 export const HELP = [
   '*Comandos* (com mais de uma proposta aberta, diga o número; ou responda a mensagem dela):',
-  '*ok 1* — aprova a Proposta 1 (envia no 99Freelas se AUTO_SEND=aprovar; senão te mando o texto para colar)',
+  '*ok 1* — aprova a Proposta 1 (envia no 99Freelas se AUTO_SEND=aprovar; senão te mando o texto para colar). Também vale: _confirmo 1_, _pode enviar 1_, ou responder a mensagem dela com _ok_',
   '*reformule 1* + o que mudar — a IA refaz. Ex.: _reformule 1 mais curto, sem falar de prazo_',
   '*editar 1* + texto — troca a mensagem pelo seu texto, do jeito que você escreveu',
   '*valor 1 800* · *prazo 1 10* — muda só o valor ou os dias',
@@ -463,8 +463,8 @@ const norm = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 const RE = {
-  ok: /^(ok\b|okay|aprov|manda\b|pode mandar|fechado|bora\b|👍|✅)/,
-  reform: /^(reformul|refaz|refaca|refazer|muda|mude|altera|ajusta|ajuste|troca|deixa|coloca|tira|diminui|aumenta|baixa|sobe)/,
+  ok: /^(ok\b|okay|okk|aprov|manda\b|mande\b|pode (?:mandar|enviar|ir|seguir|mandar ver)|confirm|sim\b|fechado|bora\b|beleza|blz\b|perfeit|show\b|ta (?:bom|otimo|perfeito)|👍|✅)/,
+  reform: /^(reformul|refaz|refaca|refazer|reescrev|muda|mude|altera|ajusta|ajuste|troca|troque|deixa|deixe|coloca|coloque|tira|tire|diminui|aumenta|baixa|sobe|melhora|encurta|resume|mais\b|menos\b|sem\b|fala|adiciona|inclui|remove|escreve)/,
   ignore: /^(ignor|pula|pular|descarta|nao quero|passa\b|dispensa)/,
   edit: /^(editar|edita|edite|texto)\b/,
   valor: /^valor\b/,
@@ -475,7 +475,7 @@ const RE = {
   today: /^(hoje|resumo)\b/,
   help: /^(ajuda|help|comandos|menu|\?)$/,
   login: /^(login|logar|sessao)\b/,
-  send: /^(enviar|envia)\b/,
+  send: /^(enviar|envia|envie)\b/,
   cookie: /^cookie\s+\S+=/,
 };
 
@@ -509,7 +509,7 @@ function openList(): string {
 }
 
 // Palavras que começam um comando e podem vir seguidas do número: "ok 2", "reformule 1 ..."
-const CMD = '(?:ok|okay|aprova\\w*|manda|pode mandar|ignora\\w*|ignore|pula\\w*|descarta|reformul\\w*|refaz\\w*|refaca|muda|mude|altera|ajusta\\w*|edita\\w*|edite|texto|enviar?|envia|ganhei|perdi)';
+const CMD = '(?:ok|okay|aprova\\w*|manda|mande|pode mandar|pode enviar|confirm\\w*|sim|envie|ignora\\w*|ignore|pula\\w*|descarta|reformul\\w*|refaz\\w*|refaca|muda|mude|altera|ajusta\\w*|edita\\w*|edite|texto|enviar?|envia|ganhei|perdi)';
 const NOT_A_REF = '(?!\\d|[.,]\\d|\\s*(?:dias?|semanas?|meses|horas?|etapas?|fases?|reais|mil|x\\b|%))';
 
 /** Número da proposta citado no texto (já normalizado), ou null. */
@@ -531,6 +531,14 @@ function stripRef(text: string, n: number | null): string {
     s = s.replace(new RegExp(`\\bprop(?:osta)?\\s*#?${n}\\b\\s*[:,-]?\\s*`, 'i'), '');
   }
   return s.trim();
+}
+
+/** O comando sem o número nem a palavra "proposta": "Proposta 1 pode enviar" → "pode enviar". */
+export function commandText(t: string, n: number | null): string {
+  return stripRef(t, n)
+    .replace(/^(?:a\s+|na\s+|da\s+)?prop(?:osta)?\b\s*[:,.-]?\s*/, '')
+    .replace(/^(?:por favor|pfv|pf)\b\s*,?\s*/, '')
+    .trim();
 }
 
 type Target = { prop?: Proposal; missing?: number; n: number | null };
@@ -559,6 +567,8 @@ function extractMediaDias(t: string): number | null {
 const brNumber = (s: string) => Number(s.replace(/\./g, '').replace(',', '.'));
 
 let queue: Promise<unknown> = Promise.resolve();
+/** O que eu perguntei por último ("qual delas?"), para entender a resposta "1". */
+let lastAsk: { cmd: 'ok' | 'ignore' | 'send'; at: number } | null = null;
 
 /** Trata uma mensagem sua (do número dono). Uma de cada vez, na ordem. */
 export function handleOwnerMessage(text: string, quotedId: string | null): Promise<unknown> {
@@ -634,10 +644,21 @@ async function doHandle(text: string, quotedId: string | null) {
     return sendToOwner(`${prop.status === 'ganha' ? '🏆 Boa! Marquei' : '📉 Marquei'} ${tag(prop)} como *${prop.status}*.`);
   }
 
-  const cmd = RE.send.test(t) ? 'send' : RE.ok.test(t) ? 'ok' : RE.ignore.test(t) ? 'ignore'
-    : RE.edit.test(t) ? 'edit' : RE.valor.test(t) ? 'valor' : RE.prazo.test(t) ? 'prazo'
-    : RE.reform.test(t) || explicit ? 'reform' : null;
-  if (!cmd) return sendToOwner(`Não entendi.\n\n${HELP}`);
+  const c = commandText(t, target.n);
+  // Resposta só com o número ("1") depois de eu perguntar "qual delas?": faz o que você tinha pedido
+  const asked = lastAsk && Date.now() - lastAsk.at < 30 * 60_000 ? lastAsk.cmd : null;
+  lastAsk = null;
+  const cmd = !c && explicit && asked ? asked
+    : RE.send.test(c) ? 'send' : RE.ok.test(c) ? 'ok' : RE.ignore.test(c) ? 'ignore'
+    : RE.edit.test(c) ? 'edit' : RE.valor.test(c) ? 'valor' : RE.prazo.test(c) ? 'prazo'
+    : RE.reform.test(c) ? 'reform'
+    // texto livre respondendo a proposta só vira reformulação se for uma instrução de verdade
+    : explicit && c.split(/\s+/).length >= 5 ? 'reform' : null;
+  if (!cmd) {
+    const n = explicit?.num ?? target.n ?? openSorted()[0]?.num ?? 1;
+    return sendToOwner(`Não entendi "${text.trim().slice(0, 60)}". Você quer:\n` +
+      `*ok ${n}* — enviar como está\n*reformule ${n}* + o que mudar\n*valor ${n} 200* · *prazo ${n} 4*\n*ignorar ${n}*`);
+  }
 
   // Sem número: se só tem UMA aberta, é ela; se tem várias, pergunto qual
   let prop = explicit;
@@ -646,7 +667,9 @@ async function doHandle(text: string, quotedId: string | null) {
     if (!cands.length) return sendToOwner('Não tem proposta aberta. Mande *ajuda* para ver os comandos.');
     if (cands.length > 1) {
       const ex = cands.map((p) => p.num).filter(Boolean).sort((a, b) => a! - b!)[0] ?? 1;
-      return sendToOwner(`Tem ${cands.length} propostas abertas. Qual delas? Mande com o número, ex.: *${t.split(/\s+/)[0]} ${ex}*\n\n${openList()}`);
+      // só lembro comandos sem texto junto (ok, ignorar, enviar): "1" depois executa direto
+      if (cmd === 'ok' || cmd === 'ignore' || cmd === 'send') lastAsk = { cmd, at: Date.now() };
+      return sendToOwner(`Tem ${cands.length} propostas abertas. Qual delas? Mande o número (ex.: *${ex}*) ou *${c.split(/\s+/)[0] || 'ok'} ${ex}*\n\n${openList()}`);
     }
     prop = cands[0];
   }
@@ -718,7 +741,13 @@ async function doHandle(text: string, quotedId: string | null) {
   const media = extractMediaDias(t);
   if (media) prop.mediaDias = media;
   await sendToOwner(`✍️ Reformulando ${tag(prop)}...`);
+  const prev = last(prop);
   const v = await generate(prop, instrucao);
+  // valor/prazo que você definiu não se perdem quando a IA refaz o texto (só mudam se você pedir)
+  const falaValor = /valor|preco|r\$|reais|\bmil\b|cobr|barat|caro|\d{3,}/.test(norm(instrucao));
+  const falaPrazo = /prazo|dias?\b|semana|entrega|rapid|demor/.test(norm(instrucao));
+  if (prev.valorFixado && !falaValor) { v.valor = prev.valor; v.valorFixado = true; }
+  if (prev.instrucao && !falaPrazo) v.prazoDias = prev.prazoDias;
   prop.versions.push(v);
   prop.status = 'pendente';
   await sendAndTrack(prop, formatProposal(prop));

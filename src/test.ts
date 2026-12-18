@@ -429,6 +429,51 @@ await test('numeração: ok 1 aprova só a 1; número livre é reaproveitado', a
   assert.equal(P.loadStore()['900003'].status, 'aprovada');
 });
 
+await test('confirmação: frases reais ("Proposta pode enviar", "Confirmo envie") são ok, não reformulação', () => {
+  const cmdOf = (s: string) => P.commandText(s, P.refNum(s));
+  for (const s of ['proposta pode enviar', 'confirmo envie', 'pode enviar', 'confirmado', 'sim', 'blz pode mandar', 'proposta 1 pode enviar', 'confirmo 1']) {
+    assert.match(cmdOf(s), /^(pode|confirm|sim|blz)/, s);
+  }
+  assert.equal(P.refNum('proposta 1 pode enviar'), 1);
+  assert.equal(P.refNum('confirmo 1'), 1);
+  assert.equal(cmdOf('1'), '');
+});
+
+await test('confirmação: "ok" → "qual delas?" → "1" aprova a 1 (não reformula)', async () => {
+  await P.handleNewProject(mk('900010')); // fica pendente junto com outra
+  const pend = Object.values(P.loadStore()).filter((p) => p.status === 'pendente');
+  assert.equal(pend.length, 1);
+  await P.handleNewProject(mk('900011'));
+  const n1 = P.loadStore()['900010'].num!;
+  const calls = groqCalls.length;
+  await P.handleOwnerMessage('Ok', null);
+  assert.match(sent.at(-1)!, /Qual delas\?/);
+  await P.handleOwnerMessage(String(n1), null);
+  assert.equal(groqCalls.length, calls, 'não chamou a IA');
+  assert.equal(P.loadStore()['900010'].status, 'aprovada');
+  assert.equal(P.loadStore()['900011'].status, 'pendente');
+});
+
+await test('confirmação: respondendo a mensagem, "Proposta pode enviar" aprova; "obrigado" pergunta', async () => {
+  const quoted = P.loadStore()['900011'].waIds.at(-1)!;
+  const calls = groqCalls.length;
+  await P.handleOwnerMessage('obrigado', quoted);
+  assert.match(sent.at(-1)!, /Não entendi/);
+  await P.handleOwnerMessage('Proposta pode enviar', quoted);
+  assert.equal(groqCalls.length, calls, 'não chamou a IA');
+  assert.equal(P.loadStore()['900011'].status, 'aprovada');
+});
+
+await test('reformular não perde o valor que você definiu', async () => {
+  await P.handleNewProject(mk('900020'));
+  const n = P.loadStore()['900020'].num!;
+  await P.handleOwnerMessage(`valor ${n} 200`, null);
+  await P.handleOwnerMessage(`reformule ${n} mais curto`, null);
+  const v = P.loadStore()['900020'].versions.at(-1)!;
+  assert.equal(v.valor, 200);
+  assert.equal(P.loadStore()['900020'].versions.length, 3);
+});
+
 origLog(`\n${ok} testes ok`);
 groq.close();
 fake.close();
