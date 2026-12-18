@@ -134,7 +134,38 @@ export function computePrice(ai: Pick<AiOut, 'valor_cheio' | 'valor_fixo' | 'hor
 }
 
 // Tira coisas que o 99Freelas proíbe (contato e QUALQUER link) ou que entregam "cara de IA".
+/**
+ * Texto num bloco só vira parágrafos: abertura, um passo por linha, prova e a pergunta final.
+ * Só mexe se o texto não tiver nenhuma quebra de linha (respeita o que já veio formatado).
+ */
+export function layoutMessage(s: string): string {
+  if (s.includes('\n')) return s;
+  let out = s;
+  const steps = [...out.matchAll(/(?:^|\s)(\d)[).]\s/g)];
+  if (steps.length >= 2) {
+    // cada "N)" numa linha; linha em branco antes do 1º
+    out = out.replace(/\s+(\d)([).])\s/g, (_m, n, p) => `${n === '1' ? '\n\n' : '\n'}${n}${p} `);
+    // depois do último passo, a próxima frase começa parágrafo novo
+    const lastIdx = out.lastIndexOf(`\n${steps.at(-1)![1]}`);
+    const end = out.slice(lastIdx).search(/[.!]\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/);
+    if (end > 0) {
+      const at = lastIdx + end + 1;
+      out = out.slice(0, at) + '\n\n' + out.slice(at).trimStart();
+    }
+  }
+  // pergunta final em parágrafo próprio
+  const q = out.match(/([.!])\s+([^.!?\n]+\?)\s*$/);
+  if (q && q.index !== undefined && q.index > 60 && !out.slice(0, q.index).endsWith('\n')) {
+    out = out.slice(0, q.index + 1) + '\n\n' + q[2] + '';
+  }
+  return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function cleanMessage(s: string) {
+  return layoutMessage(cleanText(s));
+}
+
+function cleanText(s: string) {
   return s
     // caracteres que o 99Freelas mostra como "?": hífens/traços/aspas/espaços especiais → comuns
     .replace(/[‐‑‒­]/g, '-')

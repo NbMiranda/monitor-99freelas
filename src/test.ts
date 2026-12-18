@@ -480,6 +480,19 @@ await test('limpeza: hífen/aspas/espaço especiais viram comuns (o 99Freelas mo
   assert.ok(!/[^\x00-\x7FÀ-ÿ]/.test(out), 'só caracteres comuns');
 });
 
+await test('formatação: bloco único vira parágrafos, um passo por linha, pergunta separada', () => {
+  const a = 'Você quer um site de check‑in diário. 1) Faço a página com o formulário; funciona no celular. 2) Os registros caem numa planilha. 3) Publico e te mostro como usar. Meu portfólio tem projetos parecidos. Quais dados cada pessoa informa?';
+  const out = P.cleanMessage(a);
+  origLog(out);
+  assert.equal(out, 'Você quer um site de check-in diário.\n\n1) Faço a página com o formulário; funciona no celular.\n2) Os registros caem numa planilha.\n3) Publico e te mostro como usar.\n\nMeu portfólio tem projetos parecidos.\n\nQuais dados cada pessoa informa?');
+  assert.equal(P.cleanMessage('Já veio\n\nformatado. Ok?'), 'Já veio\n\nformatado. Ok?', 'não mexe no que já tem quebra');
+  assert.equal(P.cleanMessage('Faço o site simples com formulário e painel para você acompanhar. Qual o prazo?'),
+    'Faço o site simples com formulário e painel para você acompanhar.\n\nQual o prazo?');
+  assert.equal(P.cleanMessage('Olá! Curto. Qual o tema?'), 'Olá! Curto. Qual o tema?', 'texto curto fica como está');
+  assert.equal(P.cleanMessage('Usa Node.js 2) não é passo e o resto segue normal no mesmo parágrafo. Ok?'),
+    'Usa Node.js 2) não é passo e o resto segue normal no mesmo parágrafo.\n\nOk?', 'um "2)" solto não vira lista');
+});
+
 origLog(`\n${ok} testes ok`);
 groq.close();
 fake.close();
