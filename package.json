@@ -1,0 +1,28 @@
+{
+  "name": "monitor-99freelas",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/monitor.js",
+    "dev": "tsx src/monitor.ts",
+    "test": "tsx src/test.ts",
+    "try": "tsx src/try.ts",
+    "report": "node dist/report.js",
+    "send": "node dist/send.js",
+    "bid-check": "node dist/bidcheck.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "dotenv": "^16.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  },
+  "type": "module"
+}

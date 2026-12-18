@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+seen.json
+session.json
+proposals.json
+proposals.json.tmp
+history.jsonl

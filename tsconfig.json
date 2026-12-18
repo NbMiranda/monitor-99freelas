@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "outDir": "dist",
+    "strict": true,
+    "skipLibCheck": true
+  },
+  "files": ["src/monitor.ts", "src/report.ts", "src/send.ts", "src/bidcheck.ts"]
+}
