@@ -493,6 +493,37 @@ await test('formatação: bloco único vira parágrafos, um passo por linha, per
     'Usa Node.js 2) não é passo e o resto segue normal no mesmo parágrafo.\n\nOk?', 'um "2)" solto não vira lista');
 });
 
+await test('expira: pendente sem resposta em 5 min solta o número; aprovada não expira; citar recupera', async () => {
+  const now = Date.now();
+  // tira as pendentes dos testes anteriores do caminho
+  P.expireStale(now + 6 * 60_000);
+  assert.equal(Object.values(P.loadStore()).filter((p) => p.status === 'pendente').length, 0);
+
+  await P.handleNewProject(mk('900030'));
+  await P.handleNewProject(mk('900031'));
+  await P.handleOwnerMessage(`ok ${P.loadStore()['900031'].num}`, null);
+  const n0 = P.loadStore()['900030'].num!;
+
+  assert.equal(P.expireStale(now + 4 * 60_000).length, 0, '4 min ainda não');
+  const gone = P.expireStale(now + 5 * 60_000 + 1000);
+  assert.deepEqual(gone.map((p) => p.id), ['900030']);
+  assert.equal(P.loadStore()['900030'].status, 'expirada');
+  assert.equal(P.loadStore()['900030'].num, undefined);
+  assert.equal(P.loadStore()['900031'].status, 'aprovada', 'aprovada não expira');
+
+  await P.handleNewProject(mk('900032'));
+  assert.equal(P.loadStore()['900032'].num, n0, 'reaproveitou o número liberado');
+
+  await P.handleOwnerMessage('ok 19', null);
+  assert.match(sent.at(-1)!, /expiram em 5 min/);
+
+  // citar a mensagem da expirada: volta a ser pendente com número novo e aceita o comando
+  const quoted = P.loadStore()['900030'].waIds.at(-1)!;
+  await P.handleOwnerMessage('ok', quoted);
+  assert.equal(P.loadStore()['900030'].status, 'aprovada');
+  assert.ok(P.loadStore()['900030'].num! > n0);
+});
+
 origLog(`\n${ok} testes ok`);
 groq.close();
 fake.close();

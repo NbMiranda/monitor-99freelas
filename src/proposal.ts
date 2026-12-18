@@ -15,6 +15,8 @@ import { sendToOwner, sleep } from './whatsapp.js';
 const MIN_FIT = num('MIN_FIT', 0);
 // No modo auto: segundos que você tem para responder "ignorar" antes do envio
 const AUTO_GRACE_SEC = num('AUTO_GRACE_SEC', 120);
+// Pendente sem resposta por X min expira e libera o número (a numeração volta para 1, 2...)
+const EXPIRE_MIN = num('PROPOSAL_EXPIRE_MINUTES', 5);
 
 export type ProjectRef = {
   id: string; title: string; url: string; category: string;
@@ -55,7 +57,7 @@ export type Version = {
   perguntasCliente?: string;
 };
 
-export type Status = 'pendente' | 'aprovada' | 'enviada' | 'ignorada' | 'ganha' | 'perdida';
+export type Status = 'pendente' | 'aprovada' | 'enviada' | 'ignorada' | 'expirada' | 'ganha' | 'perdida';
 
 export type Proposal = {
   id: string;
@@ -70,6 +72,7 @@ export type Proposal = {
   chat: ChatMsg[];      // conversa com o Groq (para reformular com contexto)
   waIds: string[];      // IDs das mensagens no WhatsApp (para "responder" a mensagem)
   num?: number;         // "Proposta 1, 2, 3...": menor número livre entre as abertas
+  touchedAt?: number;   // último comando seu nela (conta para expirar)
   mediaDias: number | null;
   mediaValor?: number | null;
 };
@@ -301,7 +304,7 @@ export const HELP = [
   '*enviar 1* — envia no 99Freelas agora',
   '_Nada vai para o cliente sem o seu *ok*: depois de reformular ou editar, chega a versão nova para você confirmar._',
   '*ganhei* / *perdi* — marca o resultado (entra no estudo do dia)',
-  '*pendentes* — lista as que esperam resposta',
+  '*pendentes* — lista as que esperam resposta (sem resposta em 5 min ela expira e libera o número; responda a mensagem dela para recuperar)',
   '*hoje* — números do dia',
   '*login* — testa/refaz o login no 99Freelas',
   '*cookie* a=1; b=2 — troca a sessão pelo cookie do navegador',
@@ -529,8 +532,29 @@ export function tag(p: Proposal) {
   return p.num ? `Proposta ${p.num}` : `#${p.id}`;
 }
 
-/** Menor número livre entre as propostas abertas: 1, 2, 3... (libera quando sai/ignora). */
+const lastActivity = (p: Proposal) => Math.max(p.createdAt, last(p)?.at ?? 0, p.touchedAt ?? 0);
+
+/**
+ * Pendente sem resposta há EXPIRE_MIN minutos: vira "expirada" e solta o número, para as
+ * próximas voltarem a ser Proposta 1, 2... Aprovadas não expiram. Para recuperar uma
+ * expirada, responda (cite) a mensagem dela no WhatsApp.
+ */
+export function expireStale(now = Date.now()): Proposal[] {
+  if (EXPIRE_MIN <= 0) return [];
+  const gone = Object.values(loadStore())
+    .filter((p) => p.status === 'pendente' && now - lastActivity(p) >= EXPIRE_MIN * 60_000);
+  for (const p of gone) {
+    p.status = 'expirada';
+    p.num = undefined;
+    logEvent('expirada', { id: p.id, title: p.title });
+  }
+  if (gone.length) saveStore();
+  return gone;
+}
+
+/** Menor número livre entre as propostas abertas: 1, 2, 3... (libera quando sai/ignora/expira). */
 function nextNum(selfId: string): number {
+  expireStale();
   const used = new Set(Object.values(loadStore()).filter((p) => p.id !== selfId && isOpen(p)).map((p) => p.num));
   let n = 1;
   while (used.has(n)) n++;
@@ -587,15 +611,29 @@ function pickTarget(text: string, t: string, quotedId: string | null): Target {
   const n = refNum(t);
   if (quotedId) {
     const q = Object.values(s).find((p) => p.waIds.includes(quotedId));
-    if (q) return { prop: q, n };
+    if (q) {
+      if (q.status === 'expirada') revive(q);
+      return { prop: q, n };
+    }
   }
   const m = text.match(/#(\d{4,})/);
-  if (m && s[m[1]]) return { prop: s[m[1]], n: null };
+  if (m && s[m[1]]) {
+    if (s[m[1]].status === 'expirada') revive(s[m[1]]);
+    return { prop: s[m[1]], n: null };
+  }
   if (n !== null) {
     const p = newest((x) => x.num === n && isOpen(x)) ?? newest((x) => x.num === n);
     return p ? { prop: p, n } : { missing: n, n };
   }
   return { n: null };
+}
+
+/** Expirada que você citou volta a ser pendente, com um número novo. */
+function revive(p: Proposal) {
+  p.status = 'pendente';
+  p.touchedAt = Date.now();
+  p.num = nextNum(p.id);
+  saveStore();
 }
 
 function extractMediaDias(t: string): number | null {
@@ -637,6 +675,7 @@ async function pushManualVersion(prop: Proposal, changes: Partial<Version>, nota
 async function doHandle(text: string, quotedId: string | null) {
   const t = norm(text);
   if (!t) return;
+  expireStale();
 
   if (RE.help.test(t)) return sendToOwner(HELP);
 
@@ -670,9 +709,11 @@ async function doHandle(text: string, quotedId: string | null) {
   const target = pickTarget(text, t, quotedId);
   if (target.missing) {
     const list = openList();
-    return sendToOwner(`Não achei a Proposta ${target.missing}.` + (list ? `\n\n*Abertas:*\n${list}` : ' Não tem nenhuma aberta.'));
+    return sendToOwner(`Não achei a Proposta ${target.missing}.` + (list ? `\n\n*Abertas:*\n${list}` : ' Não tem nenhuma aberta.') +
+      `\n\nPendentes expiram em ${EXPIRE_MIN} min sem resposta. Para recuperar uma, responda (cite) a mensagem dela.`);
   }
   const explicit = target.prop;
+  if (explicit) explicit.touchedAt = Date.now();
 
   if (RE.won.test(t) || RE.lost.test(t)) {
     const prop = explicit ?? newest((p) => p.status === 'aprovada' || p.status === 'enviada');
