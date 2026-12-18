@@ -136,6 +136,14 @@ export function computePrice(ai: Pick<AiOut, 'valor_cheio' | 'valor_fixo' | 'hor
 // Tira coisas que o 99Freelas proíbe (contato e QUALQUER link) ou que entregam "cara de IA".
 export function cleanMessage(s: string) {
   return s
+    // caracteres que o 99Freelas mostra como "?": hífens/traços/aspas/espaços especiais → comuns
+    .replace(/[‐‑‒­]/g, '-')
+    .replace(/[–—―−]/g, '-')
+    .replace(/[‘’‚′]/g, "'")
+    .replace(/[“”„″]/g, '"')
+    .replace(/…/g, '...')
+    .replace(/[  -   　]/g, ' ')
+    .replace(/[​-‍⁠﻿]/g, '')
     .replace(/\*\*?|__|#{1,6}\s/g, '')
     .replace(/\S*[\w.+-]+@[\w-]+\.[\w.]+/g, '')                      // e-mail (antes dos links)
     .replace(/(\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}/g, '')      // telefone
@@ -404,7 +412,7 @@ async function sendManual(prop: Proposal, prefix: string) {
   const v = last(prop);
   await sendToOwner(`${prefix}\nOferta: *${brl(v.valor)}* · Duração: *${v.prazoDias} dias*\n` +
     `Enviar em: ${prop.url}\nTexto para colar 👇`);
-  await sendAndTrack(prop, v.mensagem);
+  await sendAndTrack(prop, cleanMessage(v.mensagem));
   saveStore();
 }
 
@@ -432,7 +440,7 @@ async function doBid(id: string, origem: 'ok' | 'auto' | 'enviar') {
   if (!BID_DRY_RUN && lastBidAt && wait > 0) await sleep(wait);
 
   try {
-    const r = await submitBid(prop.url, v.valor, v.prazoDias, v.mensagem, BID_DRY_RUN);
+    const r = await submitBid(prop.url, v.valor, v.prazoDias, cleanMessage(v.mensagem), BID_DRY_RUN);
     if (r.mediaDias) prop.mediaDias = r.mediaDias;
     if (r.mediaValor) prop.mediaValor = r.mediaValor;
     if (r.dry) {

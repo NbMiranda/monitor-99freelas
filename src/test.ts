@@ -474,6 +474,12 @@ await test('reformular não perde o valor que você definiu', async () => {
   assert.equal(P.loadStore()['900020'].versions.length, 3);
 });
 
+await test('limpeza: hífen/aspas/espaço especiais viram comuns (o 99Freelas mostrava "check?in")', () => {
+  const out = P.cleanMessage('O check‑in diário — com “formulário” simples…');
+  assert.equal(out, 'O check-in diário - com "formulário" simples...');
+  assert.ok(!/[^\x00-\x7FÀ-ÿ]/.test(out), 'só caracteres comuns');
+});
+
 origLog(`\n${ok} testes ok`);
 groq.close();
 fake.close();

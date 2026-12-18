@@ -71,6 +71,8 @@ COMO ESCREVER A MENSAGEM
 8. Não prometa o que depende de terceiros (aprovação na Play Store, ranking no Google, aprovação de API da Meta).
 9. Tamanho: site/automação simples 400 a 700 caracteres; sistema/integração/IA 700 a 1300; especificação técnica longa até 1600. Parágrafos de 1 a 3 frases.
 10. Não repita o título do projeto, não liste a stack inteira, não fale de "anos de experiência" sem contexto.
+11. A solução tem o tamanho do pedido. Pedido curto e simples (um formulário, uma página, um site pequeno) = solução simples: uma página com formulário e uma planilha ou painel para ver os registros, sem falar de Docker, servidor, arquitetura, API, banco de dados, React/Laravel ou backups. Só cite tecnologia quando o cliente for técnico ou perguntar. Os passos precisam caber no prazo e no valor que você deu: o que leva 1 a 3 dias não tem 4 etapas de infraestrutura.
+12. Escreva só com caracteres comuns: hífen normal (-), aspas normais ("), sem travessão longo, sem hífen especial (‑) nem espaço especial.
 
 PREÇO E PRAZO
 - "horas": horas REAIS de trabalho do Nathan (sênior, rápido, reaproveita código) para o escopo, ou para a 1ª etapa se você propôs etapas. Não infle: some as partes e seja honesto. O SISTEMA calcula o valor a partir das horas, então você não decide o preço.
