@@ -13,8 +13,6 @@ import { sendToOwner, sleep } from './whatsapp.js';
 
 // Abaixo deste encaixe (0-10) não te manda a proposta, só o aviso simples. 0 = sempre manda.
 const MIN_FIT = num('MIN_FIT', 0);
-// No modo auto: segundos que você tem para responder "ignorar" antes do envio
-const AUTO_GRACE_SEC = num('AUTO_GRACE_SEC', 120);
 // Pendente sem resposta por X min expira e libera o número (a numeração volta para 1, 2...)
 const EXPIRE_MIN = num('PROPOSAL_EXPIRE_MINUTES', 5);
 
@@ -73,6 +71,7 @@ export type Proposal = {
   chat: ChatMsg[];      // conversa com o Groq (para reformular com contexto)
   waIds: string[];      // IDs das mensagens no WhatsApp (para "responder" a mensagem)
   num?: number;         // "Proposta 1, 2, 3...": menor número livre entre as abertas
+  autoPendente?: boolean; // aprovada sozinha e ainda na fila de envio (retoma se o robô reiniciar)
   touchedAt?: number;   // último comando seu nela (conta para expirar)
   mediaDias: number | null;
   mediaValor?: number | null;
@@ -194,6 +193,15 @@ function cleanText(s: string) {
 // ---------- Geração ----------
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const CLAIMS = /\b(pedbot|j[áa] (fiz|desenvolvi|implementei|entreguei|criei|trabalhei|integrei)|desenvolvi|implementei|entreguei|tenho experi[êe]ncia|no meu perfil h[áa])\b/gi;
+
+/** Tira as frases que falam de experiência fora do [PROVA] (quando a correção da IA não resolveu). */
+export function dropClaims(msg: string): string {
+  return msg.split('\n').map((line) => line.split(/(?<=[.!?])\s+/)
+    .map((f) => (f.replace('[PROVA]', '').match(CLAIMS) ? (f.includes('[PROVA]') ? '[PROVA]' : '') : f))
+    .filter(Boolean).join(' ')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /** Erros que o modelo comete mesmo com o prompt dizendo para não cometer. */
 export function messageProblems(msg: string, ai: Pick<AiOut, 'valor_cheio' | 'valor_fixo' | 'prazo_dias' | 'horas'>): string[] {
   const p: string[] = [];
@@ -208,7 +216,7 @@ export function messageProblems(msg: string, ai: Pick<AiOut, 'valor_cheio' | 'va
   if (/https?:\/\/|www\.|[\w.+-]+@[\w-]+\.\w/.test(msg)) p.push('tem link ou e-mail (proibido no 99Freelas)');
   if (!msg.includes('[PROVA]')) p.push('falta o marcador [PROVA]');
   // Experiência só pode vir pela frase pronta do [PROVA]
-  const claims = msg.replace('[PROVA]', '').match(/\b(pedbot|j[áa] (fiz|desenvolvi|implementei|entreguei|criei|trabalhei|integrei)|desenvolvi|implementei|entreguei|tenho experi[êe]ncia|no meu perfil h[áa])\b/gi);
+  const claims = msg.replace('[PROVA]', '').match(CLAIMS);
   if (claims) p.push(`fala de experiência fora do [PROVA] (${[...new Set(claims.map((c) => c.toLowerCase()))].join(', ')}); tire essas frases, a prova entra só pelo [PROVA]`);
   return p;
 }
@@ -269,6 +277,8 @@ async function generate(prop: Proposal, instrucao: string | null): Promise<Versi
   if (!ai || typeof ai.mensagem !== 'string' || !ai.mensagem.trim()) {
     throw new Error('O Groq não devolveu a mensagem.');
   }
+  // na 1ª versão ninguém revisou; ao reformular, o que você pediu fica
+  if (!instrucao) ai.mensagem = dropClaims(ai.mensagem) || ai.mensagem;
   const { valor, fixado } = computePrice(ai, prop.details);
   const prazo = Math.max(1, Math.round(Number(ai.prazo_fixo || ai.prazo_dias) || 7));
 
@@ -305,7 +315,7 @@ export const HELP = [
   '*ignorar 1* — descarta',
   '*enviar 1* — envia no 99Freelas agora',
   AUTO_SEND === 'auto'
-    ? `_Encaixe ${AUTO_MIN_FIT} ou mais vai sozinha depois de ~${Math.round(AUTO_GRACE_SEC / 60) || 1} min (*ignorar* ou *reformule* seguram). Reformulou, editou ou encaixe menor: só com o seu *ok*._`
+    ? `_Encaixe ${AUTO_MIN_FIT} ou mais vai direto para o cliente e eu só aviso que foi enviada. Encaixe menor: só com o seu *ok*._`
     : '_Nada vai para o cliente sem o seu *ok*: depois de reformular ou editar, chega a versão nova para você confirmar._',
   '*ganhei* / *perdi* — marca o resultado (entra no estudo do dia)',
   '*pendentes* — lista as que esperam resposta (sem resposta em 5 min ela expira e libera o número; responda a mensagem dela para recuperar)',
@@ -405,15 +415,14 @@ export async function handleNewProject(p: ProjectRef): Promise<boolean> {
   }
   prop.num = nextNum(prop.id);
 
+  // Encaixe alto: vai direto para o cliente e você só recebe a confirmação (doBid)
   const alto = AUTO_SEND === 'auto' && SESSION_ON && v.encaixe >= AUTO_MIN_FIT;
   const auto = alto && !v.inventou;
-  let text = formatProposal(prop);
-  if (auto) {
-    text = text.replace(/Responda: .*$/, `🤖 Encaixe alto: envio sozinho em ~${Math.round(AUTO_GRACE_SEC / 60) || 1} min.\nResponda *ignorar* ou *reformule ...* para segurar.`);
-  } else if (alto) {
-    text += '\n✋ Não vou enviar sozinho: o texto fala de experiência que pode não ser sua. Confira antes do *ok*.';
+  let avisado = true;
+  if (!auto) {
+    const aviso = alto ? '\n✋ Não enviei sozinho: o texto fala de experiência que pode não ser sua. Confira antes do *ok*.' : '';
+    avisado = (await sendAndTrack(prop, formatProposal(prop) + aviso)).ok;
   }
-  const r = await sendAndTrack(prop, text);
   saveStore();
   logEvent('proposta', {
     id: p.id, title: p.title, url: p.url, category: p.category, flags: p.flags,
@@ -426,11 +435,12 @@ export async function handleNewProject(p: ProjectRef): Promise<boolean> {
   });
   if (auto) {
     prop.status = 'aprovada';
+    prop.autoPendente = true;
     saveStore();
     logEvent('aprovada', { id: p.id, title: p.title, valor: v.valor, prazoDias: v.prazoDias, versao: 1, origem: 'auto' });
     void enqueueBid(prop.id, 'auto');
   }
-  return r.ok;
+  return avisado;
 }
 
 // ---------- Envio no 99Freelas ----------
@@ -451,7 +461,7 @@ export async function warnSession(e: unknown) {
 /** Manda o texto pronto para você colar no 99Freelas. */
 async function sendManual(prop: Proposal, prefix: string) {
   const v = last(prop);
-  await sendToOwner(`${prefix}\nOferta: *${brl(v.valor)}* · Duração: *${v.prazoDias} dias*\n` +
+  await sendToOwner(`${prefix}\n🍿 *${prop.title}*\nOferta: *${brl(v.valor)}* · Duração: *${v.prazoDias} dias*\n` +
     `Enviar em: ${prop.url}\nTexto para colar 👇`);
   await sendAndTrack(prop, cleanMessage(v.mensagem));
   saveStore();
@@ -467,8 +477,23 @@ export function enqueueBid(id: string, origem: 'ok' | 'auto' | 'enviar'): Promis
   return bidQueue;
 }
 
+/** Ao iniciar: envia as automáticas que estavam na fila quando o robô parou (o site barra repetida). */
+export function resumeAuto(): number {
+  const fila = Object.values(loadStore()).filter((p) => p.status === 'aprovada' && p.autoPendente);
+  for (const p of fila) void enqueueBid(p.id, 'auto');
+  return fila.length;
+}
+
 async function doBid(id: string, origem: 'ok' | 'auto' | 'enviar') {
-  if (origem === 'auto') await sleep(AUTO_GRACE_SEC * 1000);
+  try {
+    await sendBid(id, origem);
+  } finally {
+    const prop = loadStore()[id];
+    if (prop?.autoPendente) { delete prop.autoPendente; saveStore(); }
+  }
+}
+
+async function sendBid(id: string, origem: 'ok' | 'auto' | 'enviar') {
   const prop = loadStore()[id];
   if (!prop || prop.status !== 'aprovada') return; // você ignorou ou mandou reformular no meio
   const v = last(prop);
@@ -495,9 +520,12 @@ async function doBid(id: string, origem: 'ok' | 'auto' | 'enviar') {
       prop.status = 'enviada';
       saveStore();
       logEvent('enviada', { id, title: prop.title, valor: v.valor, prazoDias: v.prazoDias, origem, confirmada: r.confirmed });
-      return sendToOwner(`🚀 ${tag(prop)} enviada no 99Freelas: *${brl(v.valor)}* · *${v.prazoDias} dias*` +
+      await sendAndTrack(prop, `🚀 ${tag(prop)} enviada no 99Freelas\n🍿 *${prop.title}*\n🎯 Encaixe ${v.encaixe}/10 · *${brl(v.valor)}* · *${v.prazoDias} dias*` +
         (r.confirmed ? '' : '\n(não consegui confirmar, dá uma olhada)') +
-        (r.conexoesRestantes != null ? `\n🔌 Conexões restantes: ${r.conexoesRestantes}` : '') + `\n${prop.url}`);
+        (r.conexoesRestantes != null ? `\n🔌 Conexões restantes: ${r.conexoesRestantes}` : '') + `\n${prop.url}` +
+        (origem === 'auto' ? `\n\n✉️ *Mensagem enviada:*\n${cleanMessage(v.mensagem)}` : ''));
+      saveStore();
+      return;
     }
     logEvent('falha_envio', { id, title: prop.title, detail: r.detail });
     return sendManual(prop, `⚠️ Não consegui enviar ${tag(prop)}: ${r.detail}`);

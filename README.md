@@ -75,8 +75,8 @@ Sem navegador: o robô faz as mesmas requisições que o navegador (`src/noventa
 - **Médias:** logado, lê a média de dias e de valor das outras propostas e passa
   para o Groq; aparecem na mensagem como 📊.
 - **Modos (`AUTO_SEND`):** `off` (cola na mão) · `aprovar` (envia no seu "ok") ·
-  `auto` (envia sozinho com encaixe ≥ `AUTO_MIN_FIT`, depois de `AUTO_GRACE_SEC`
-  para você dizer "ignorar"; se o texto falar de experiência inventada, espera o `ok`).
+  `auto` (envia sozinho com encaixe ≥ `AUTO_MIN_FIT`, e só avisa
+  no WhatsApp que foi enviada; se o texto falar de experiência inventada, espera o `ok`).
 - **Mensagens:** a cada `INBOX_MINUTES` olha a caixa do 99Freelas e avisa no WhatsApp
   o que chegou de cliente, sem marcar como lido (`src/inbox.ts`).
 - **Proteções:** `BID_DRY_RUN=1` só simula; `BID_DAILY_LIMIT` por dia;

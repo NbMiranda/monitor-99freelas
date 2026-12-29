@@ -6,7 +6,7 @@ import * as cheerio from 'cheerio';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fetchHtml } from './details.js';
 import { checkInbox } from './inbox.js';
-import { handleNewProject, handleOwnerMessage, logEvent } from './proposal.js';
+import { handleNewProject, handleOwnerMessage, logEvent, resumeAuto } from './proposal.js';
 import { startWebhookServer } from './webhook.js';
 import { registerWebhook, sendToAll, sleep } from './whatsapp.js';
 
@@ -205,6 +205,8 @@ async function main() {
     if (await registerWebhook(WEBHOOK_PUBLIC_URL)) console.log('Webhook registrado no WuzAPI.');
   }
 
+  const fila = resumeAuto();
+  if (fila) console.log(`Retomando ${fila} envio(s) automático(s).`);
   if (INBOX_MIN > 0) {
     void safeInbox();
     setInterval(() => void safeInbox(), INBOX_MIN * 60_000);

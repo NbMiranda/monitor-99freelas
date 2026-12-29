@@ -55,8 +55,8 @@ Object.assign(process.env, {
   BID_ENDPOINT: `${SITE}/bid`, INBOX_ENDPOINT: `${SITE}/inbox`, INBOX_FILE,
   SESSION_FILE: join(dir, 'session.json'), PROPOSALS_FILE: join(dir, 'proposals.json'),
   HISTORY_FILE: join(dir, 'history.jsonl'), SEEN_FILE: join(dir, 'seen.json'),
-  AUTO_SEND: 'auto', AUTO_MIN_FIT: '7', AUTO_GRACE_SEC: '0.3', MIN_FIT: '0',
-  BID_DRY_RUN: '0', BID_DAILY_LIMIT: '2', BID_MIN_GAP_SEC: '0',
+  AUTO_SEND: 'auto', AUTO_MIN_FIT: '7', MIN_FIT: '0',
+  BID_DRY_RUN: '0', BID_DAILY_LIMIT: '4', BID_MIN_GAP_SEC: '0',
   CALLMEBOT_PHONES: '5514997560495',
 });
 
@@ -76,11 +76,14 @@ const status = (id: string) => P.loadStore()[id].status;
 
 await test('auto: encaixe 7 envia sozinho e marca como enviada (resposta codificada)', async () => {
   await novo('1001');
-  assert.match(sent.at(-1)!, /envio sozinho/);
   await P.idleBids();
+  assert.equal(sent.length, 1, 'só a confirmação, sem aviso antes');
   assert.equal(site.posts.length, 1);
   assert.equal(status('1001'), 'enviada');
   assert.match(sent.at(-1)!, /🚀 Proposta 1 enviada/);
+  assert.match(sent.at(-1)!, /Projeto 1001/);
+  assert.match(sent.at(-1)!, /Mensagem enviada:\*\nSeu site precisa/);
+  assert.equal(P.loadStore()['1001'].autoPendente, undefined);
 });
 
 await test('auto: encaixe 6 espera o ok', async () => {
@@ -92,33 +95,34 @@ await test('auto: encaixe 6 espera o ok', async () => {
   ai.encaixe = 9;
 });
 
-await test('auto: "ignorar" durante a espera segura o envio', async () => {
-  await novo('1003');
-  await P.handleOwnerMessage(`ignorar ${P.loadStore()['1003'].num}`, null);
-  await P.idleBids();
-  assert.equal(site.posts.length, 1);
-  assert.equal(status('1003'), 'ignorada');
-});
-
-await test('auto: texto com experiência inventada não vai sozinho', async () => {
+await test('auto: frase de experiência inventada é cortada antes de enviar', async () => {
   const boa = ai.mensagem;
-  ai.mensagem = 'Já desenvolvi dez lojas iguais. [PROVA] Qual o produto?';
+  ai.mensagem = 'Já desenvolvi dez lojas iguais. Seu site fica pronto para vender. [PROVA] Qual o produto?';
   await novo('1004');
   await P.idleBids();
-  assert.equal(site.posts.length, 1);
-  assert.equal(status('1004'), 'pendente');
-  assert.match(sent.at(-1)!, /Não vou enviar sozinho/);
+  assert.equal(site.posts.length, 2);
+  assert.doesNotMatch(site.posts[1].proposta, /dez lojas/);
+  assert.match(site.posts[1].proposta, /^Seu site fica pronto/);
   ai.mensagem = boa;
+});
+
+await test('auto: reiniciou com envio na fila → retoma; não mexe nas aprovadas antigas', async () => {
+  const s = P.loadStore();
+  Object.assign(s['1002'], { status: 'aprovada', autoPendente: true });
+  assert.equal(P.resumeAuto(), 1);
+  await P.idleBids();
+  assert.equal(status('1002'), 'enviada');
+  assert.equal(P.resumeAuto(), 0);
 });
 
 await test('auto: respeita o limite por dia', async () => {
   await novo('1005');
   await novo('1006');
   await P.idleBids();
-  assert.equal(site.posts.length, 2);
+  assert.equal(site.posts.length, 4);
   assert.equal(status('1005'), 'enviada');
   assert.equal(status('1006'), 'aprovada');
-  assert.ok(sent.some((s) => /Limite de 2 envios/.test(s)));
+  assert.ok(sent.some((s) => /Limite de 4 envios/.test(s)));
 });
 
 const msg = (id: number, x: object = {}) => ({
