@@ -39,7 +39,8 @@ Cada proposta aberta ganha um número: **Proposta 1, 2, 3...** Quando uma sai
 precisa do número; com várias, o robô pergunta "qual?". Responder (arrastar)
 a mensagem da proposta também vale.
 
-**Nada vai para o cliente sem o seu `ok`.** Reformular, editar, mudar valor ou
+**Nada vai para o cliente sem o seu `ok`**, menos no modo `AUTO_SEND=auto`, em que
+encaixe ≥ `AUTO_MIN_FIT` vai sozinha. Reformular, editar, mudar valor ou
 prazo gera uma versão nova, que chega para você confirmar de novo.
 
 | Mensagem | O que faz |
@@ -75,7 +76,9 @@ Sem navegador: o robô faz as mesmas requisições que o navegador (`src/noventa
   para o Groq; aparecem na mensagem como 📊.
 - **Modos (`AUTO_SEND`):** `off` (cola na mão) · `aprovar` (envia no seu "ok") ·
   `auto` (envia sozinho com encaixe ≥ `AUTO_MIN_FIT`, depois de `AUTO_GRACE_SEC`
-  para você dizer "ignorar").
+  para você dizer "ignorar"; se o texto falar de experiência inventada, espera o `ok`).
+- **Mensagens:** a cada `INBOX_MINUTES` olha a caixa do 99Freelas e avisa no WhatsApp
+  o que chegou de cliente, sem marcar como lido (`src/inbox.ts`).
 - **Proteções:** `BID_DRY_RUN=1` só simula; `BID_DAILY_LIMIT` por dia;
   `BID_MIN_GAP_SEC` entre envios; nunca envia o que você ignorou/mandou reformular.
 
@@ -94,6 +97,7 @@ Os termos do 99Freelas podem não permitir automação: risco de bloqueio da con
 
 - `seen.json`: projetos já vistos
 - `proposals.json`: propostas, versões e status
+- `inbox.json`: última mensagem de cliente já avisada
 - `history.jsonl`: diário de tudo (base do estudo do fim do dia)
 
 ## Estudo do fim do dia

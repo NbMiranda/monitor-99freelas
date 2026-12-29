@@ -55,6 +55,7 @@ export type Version = {
   tipo?: string;
   custosMensais?: string;
   perguntasCliente?: string;
+  inventou?: boolean;    // fala de experiência que não é a frase pronta: não vai sozinha
 };
 
 export type Status = 'pendente' | 'aprovada' | 'enviada' | 'ignorada' | 'expirada' | 'ganha' | 'perdida';
@@ -289,6 +290,7 @@ async function generate(prop: Proposal, instrucao: string | null): Promise<Versi
     justificativa: String(ai.justificativa ?? '').trim(),
     tipo: String(ai.tipo ?? '').trim(),
     custosMensais: ai.custos_mensais ? String(ai.custos_mensais).trim() : '',
+    inventou: messageProblems(ai.mensagem, ai).some((p) => p.startsWith('fala de experiência')),
     perguntasCliente: ai.perguntas_do_cliente ? String(ai.perguntas_do_cliente).trim() : '',
   };
 }
@@ -302,7 +304,9 @@ export const HELP = [
   '*valor 1 800* · *prazo 1 10* — muda só o valor ou os dias',
   '*ignorar 1* — descarta',
   '*enviar 1* — envia no 99Freelas agora',
-  '_Nada vai para o cliente sem o seu *ok*: depois de reformular ou editar, chega a versão nova para você confirmar._',
+  AUTO_SEND === 'auto'
+    ? `_Encaixe ${AUTO_MIN_FIT} ou mais vai sozinha depois de ~${Math.round(AUTO_GRACE_SEC / 60) || 1} min (*ignorar* ou *reformule* seguram). Reformulou, editou ou encaixe menor: só com o seu *ok*._`
+    : '_Nada vai para o cliente sem o seu *ok*: depois de reformular ou editar, chega a versão nova para você confirmar._',
   '*ganhei* / *perdi* — marca o resultado (entra no estudo do dia)',
   '*pendentes* — lista as que esperam resposta (sem resposta em 5 min ela expira e libera o número; responda a mensagem dela para recuperar)',
   '*hoje* — números do dia',
@@ -401,10 +405,13 @@ export async function handleNewProject(p: ProjectRef): Promise<boolean> {
   }
   prop.num = nextNum(prop.id);
 
-  const auto = AUTO_SEND === 'auto' && SESSION_ON && v.encaixe >= AUTO_MIN_FIT;
+  const alto = AUTO_SEND === 'auto' && SESSION_ON && v.encaixe >= AUTO_MIN_FIT;
+  const auto = alto && !v.inventou;
   let text = formatProposal(prop);
   if (auto) {
     text = text.replace(/Responda: .*$/, `🤖 Encaixe alto: envio sozinho em ~${Math.round(AUTO_GRACE_SEC / 60) || 1} min.\nResponda *ignorar* ou *reformule ...* para segurar.`);
+  } else if (alto) {
+    text += '\n✋ Não vou enviar sozinho: o texto fala de experiência que pode não ser sua. Confira antes do *ok*.';
   }
   const r = await sendAndTrack(prop, text);
   saveStore();
@@ -432,7 +439,7 @@ let lastBidAt = 0;
 let lastWarnAt = 0;
 
 /** Avisa (no máximo 1x por hora) quando a sessão do 99Freelas precisa de você. */
-async function warnSession(e: unknown) {
+export async function warnSession(e: unknown) {
   const msg = (e as Error).message;
   console.error('Sessão 99Freelas:', msg);
   if (!(e instanceof NotLoggedError || e instanceof CaptchaError)) return;
@@ -472,6 +479,7 @@ async function doBid(id: string, origem: 'ok' | 'auto' | 'enviar') {
   // Ritmo de gente: espera entre um envio e outro (com variação)
   const wait = lastBidAt + BID_MIN_GAP_SEC * 1000 * (1 + Math.random() * 0.5) - Date.now();
   if (!BID_DRY_RUN && lastBidAt && wait > 0) await sleep(wait);
+  if (prop.status !== 'aprovada' || last(prop) !== v) return; // mudou durante a espera
 
   try {
     const r = await submitBid(prop.url, v.valor, v.prazoDias, cleanMessage(v.mensagem), BID_DRY_RUN);

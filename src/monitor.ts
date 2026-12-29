@@ -5,6 +5,7 @@ import {
 import * as cheerio from 'cheerio';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fetchHtml } from './details.js';
+import { checkInbox } from './inbox.js';
 import { handleNewProject, handleOwnerMessage, logEvent } from './proposal.js';
 import { startWebhookServer } from './webhook.js';
 import { registerWebhook, sendToAll, sleep } from './whatsapp.js';
@@ -19,6 +20,9 @@ const INTERVAL_MIN = num('INTERVAL_MINUTES', 5);
 // Projeto antigo que "escorrega" da página 2 para a 1 (quando outro sai da lista)
 // não é novo: só avisa se foi publicado há no máximo N minutos.
 const MAX_AGE_MIN = num('MAX_AGE_MINUTES', 60);
+
+// Mensagens de clientes no 99Freelas: a cada N min (0 desliga)
+const INBOX_MIN = num('INBOX_MINUTES', 2);
 
 const BASE = 'https://www.99freelas.com.br';
 
@@ -178,6 +182,16 @@ async function safeTick() {
   try { await tick(); } catch (e) { console.error(e); } finally { running = false; }
 }
 
+let checking = false;
+async function safeInbox() {
+  if (checking) return;
+  checking = true;
+  try {
+    const n = await checkInbox();
+    if (n) console.log(`${new Date().toLocaleString('pt-BR')} · ${n} mensagem(ns) de cliente avisada(s)`);
+  } catch (e) { console.error('Caixa de mensagens:', e); } finally { checking = false; }
+}
+
 async function main() {
   if (!DRY_RUN && (!PHONES.length || (!APIKEYS.length && !USE_WUZAPI))) {
     throw new Error('Configure CALLMEBOT_PHONES e (WUZAPI_URL + WUZAPI_TOKEN ou CALLMEBOT_APIKEYS) no .env');
@@ -191,6 +205,10 @@ async function main() {
     if (await registerWebhook(WEBHOOK_PUBLIC_URL)) console.log('Webhook registrado no WuzAPI.');
   }
 
+  if (INBOX_MIN > 0) {
+    void safeInbox();
+    setInterval(() => void safeInbox(), INBOX_MIN * 60_000);
+  }
   await safeTick();
   setInterval(() => void safeTick(), INTERVAL_MIN * 60_000);
 }

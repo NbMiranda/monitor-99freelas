@@ -13,7 +13,7 @@ const SENHA = env('NOVENTA9_SENHA');
 const START_COOKIE = env('NOVENTA9_COOKIE');
 const SESSION_FILE = env('SESSION_FILE', 'session.json');
 const LOGIN_URL = env('NOVENTA9_LOGIN_URL', `${BASE}/login`);
-const CHECK_URL = env('NOVENTA9_CHECK_URL', `${BASE}/dashboard`);
+export const CHECK_URL = env('NOVENTA9_CHECK_URL', `${BASE}/dashboard`);
 
 // "let" exportado: quem importa vê a mudança quando você manda "cookie ..." pelo WhatsApp
 export let SESSION_ON = Boolean((EMAIL && SENHA) || START_COOKIE || existsSync(SESSION_FILE));
@@ -344,6 +344,12 @@ export function bidPayload(info: BidInfo, valor: number, prazoDias: number, mens
 // Códigos de NineNineFreelas.constants.ResultStatus
 const ST = { SUCESSO: 1, FALHA: 2, ERRO_INTERNO: 3, SEM_PERMISSAO: 4, META: 5, FALHA_MSG: 6, BOOL: 7, DESLOGADO: 8 };
 
+/** Resposta dos /services: o site manda o JSON codificado (%7B%22status%22...), às vezes puro. */
+export function parseService(body: string): any {
+  try { return JSON.parse(body); } catch { /* codificado */ }
+  try { return JSON.parse(decodeURIComponent(body)); } catch { return null; }
+}
+
 function explainFail(j: any): string {
   const key = j?.failInfo?.key;
   if (key === 'SUSPECT_PATTERN_REQUIRE_CONFIRMATION' || key === 'SUSPECT_PATTERN_REQUIRE_CONFIRMATION_BLOCKED') {
@@ -378,8 +384,7 @@ export async function submitBid(projectUrl: string, valor: number, prazoDias: nu
 
   const r = await http(BID_ENDPOINT, { method: 'POST', json: payload, referer: info.url, ajax: true });
   if (r.status >= 400) return fail(`O 99Freelas respondeu HTTP ${r.status}.`);
-  let j: any = null;
-  try { j = JSON.parse(r.html); } catch { /* não é JSON */ }
+  const j = parseService(r.html);
   if (!j) return fail(`Resposta inesperada do 99Freelas (não é JSON): ${r.html.replace(/\s+/g, ' ').slice(0, 150)}`);
   const status = j?.status?.id;
   if (status === ST.DESLOGADO) throw new NotLoggedError('Sessão do 99Freelas caiu na hora de enviar.');

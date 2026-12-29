@@ -6,7 +6,7 @@
     "build": "tsc",
     "start": "node dist/monitor.js",
     "dev": "tsx src/monitor.ts",
-    "test": "tsx src/test.ts",
+    "test": "tsx src/test.ts && tsx src/test-auto.ts",
     "try": "tsx src/try.ts",
     "report": "node dist/report.js",
     "send": "node dist/send.js",

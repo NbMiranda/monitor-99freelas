@@ -93,7 +93,7 @@ const fake = createServer((req, res) => {
       site.posts.push(j);
       if (/\(14\)/.test(j.proposta)) return res.end(JSON.stringify({ status: { id: 2 }, failInfo: { key: 'SUSPECT_PATTERN_REQUIRE_CONFIRMATION' } }));
       site.sent = true;
-      return res.end(JSON.stringify({ status: { id: 1 }, result: null }));
+      return res.end(encodeURIComponent(JSON.stringify({ status: { id: 1 }, directResult: false }))); // o site codifica
     }
     res.writeHead(404).end();
   });
